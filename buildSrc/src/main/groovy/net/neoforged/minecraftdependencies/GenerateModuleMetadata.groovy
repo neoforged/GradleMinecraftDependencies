@@ -406,7 +406,7 @@ abstract class GenerateModuleMetadata extends DefaultTask implements HasMinecraf
                 var id = item.group + ':' + item.module
                 highestVersion.merge(id, item) { oldValue, newValue ->
                     // Prefer lowest version
-                    if ((new ComparableVersion(oldValue.version.strictly) < new ComparableVersion(oldValue.version.strictly))) {
+                    if ((new ComparableVersion(versionOf(oldValue)) < new ComparableVersion(versionOf(oldValue)))) {
                         return oldValue
                     }
                     return newValue
@@ -426,9 +426,7 @@ abstract class GenerateModuleMetadata extends DefaultTask implements HasMinecraf
         map.excludes = [[group: '*', module: '*']]
         map.group = parts[0]
         map.module = parts[1]
-        map.version = [
-                strictly: parts[2]
-        ]
+        map.version = versionConstraint(parts[0], parts[2])
         if (parts.length > 3 || parts[2].contains('@')) {
             Map artifactSelector = [:]
             String extension = 'jar'
@@ -440,9 +438,7 @@ abstract class GenerateModuleMetadata extends DefaultTask implements HasMinecraf
                 }
             } else {
                 String[] moreParts = parts[2].split('@')
-                map.version = [
-                        strictly: moreParts[0]
-                ]
+                map.version = versionConstraint(parts[0], moreParts[0])
                 extension = moreParts[1]
             }
             artifactSelector.extension = extension
@@ -451,5 +447,25 @@ abstract class GenerateModuleMetadata extends DefaultTask implements HasMinecraf
             map.thirdPartyCompatibility = ['artifactSelector': artifactSelector]
         }
         return map
+    }
+
+    /**
+     * Mojang retroactively patches third-party libraries (e.g. org.lwjgl:lwjgl-freetype:3.4.3-mojang-2.15.0).
+     * Gradle sorts such qualified versions below the upstream release, and a transitive strict constraint cannot
+     * win against another path requiring the upstream version (e.g. an LWJGL BOM), failing resolution.
+     * For those, only declare a regular (non-strict) requirement.
+     */
+    private static Map versionConstraint(String group, String version) {
+        boolean mojangGroup = group == 'com.mojang' || group.startsWith('com.mojang.')
+                || group == 'net.minecraft' || group.startsWith('net.minecraft.')
+        if (!mojangGroup && version.contains('mojang')) {
+            return [requires: version]
+        }
+        return [strictly: version]
+    }
+
+    private static String versionOf(Map dep) {
+        Map version = (Map) dep.version
+        return (String) (version.strictly ?: version.requires)
     }
 }
